@@ -27,7 +27,7 @@ COPY --from=builder /opt/venv /opt/venv
 
 WORKDIR /srv
 # El código queda propiedad de root: el usuario de la app no puede modificarlo.
-COPY gunicorn.conf.py ./
+COPY gunicorn.conf.py entrypoint.py ./
 COPY app/ ./app/
 
 USER app
@@ -39,4 +39,4 @@ EXPOSE 8000
 
 # Aplica las migraciones y reemplaza el proceso por gunicorn (o por APP_PROCESS).
 # Los argumentos de `docker run ... <args>` se pasan al proceso final.
-ENTRYPOINT ["python", "/srv/app/entrypoint.py"]
+ENTRYPOINT ["python", "/srv/entrypoint.py"]

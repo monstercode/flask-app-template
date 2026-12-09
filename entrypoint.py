@@ -4,7 +4,7 @@
 2. Reemplaza este proceso (os.execv) por el proceso elegido con APP_PROCESS:
 
    APP_PROCESS=web            (por defecto) gunicorn con la app Flask
-   APP_PROCESS=<comando>      python commands/<comando>.py, p.ej. create_user
+   APP_PROCESS=<comando>      python app/commands/<comando>.py, p.ej. create_user
 
 Los argumentos que reciba este script se pasan al proceso final:
 
@@ -23,12 +23,17 @@ from urllib.parse import quote
 
 from yoyo import get_backend, read_migrations
 
-from app_logger import logger
-
-APP_DIR = Path(__file__).resolve().parent
+ROOT_DIR = Path(__file__).resolve().parent
+APP_DIR = ROOT_DIR / "app"
 MIGRATIONS_DIR = APP_DIR / "migrations"
 COMMANDS_DIR = APP_DIR / "commands"
-GUNICORN_CONFIG = APP_DIR.parent / "gunicorn.conf.py"
+GUNICORN_CONFIG = ROOT_DIR / "gunicorn.conf.py"
+
+# El código de la app importa sus módulos desde app/ (app_logger, libs, services...).
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+
+from app_logger import logger  # noqa: E402
 
 WEB_PROCESS = "web"
 MIGRATIONS_LOCK_TIMEOUT_SECONDS = 120

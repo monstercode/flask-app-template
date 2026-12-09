@@ -11,3 +11,5 @@ tests
 docker-compose.yml
 Dockerfile
 README.md
+requirements-dev.txt
+pytest.ini

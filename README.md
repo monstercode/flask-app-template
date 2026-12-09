@@ -7,11 +7,13 @@ migraciones con yoyo y despliegue con gunicorn + Docker.
 ## Estructura
 
 ```
+entrypoint.py               # Migra y hace exec de gunicorn o de un comando (APP_PROCESS)
+gunicorn.conf.py            # Configuración de gunicorn
+tests/                      # pytest; conftest.py levanta PostgreSQL con testcontainers
 app/
 ├── app_flask.py            # Fábrica Flask, blueprints, CSRF, manejo de errores
 ├── app_services.py         # ServiceProvider (inyección de dependencias por YAML)
 ├── app_logger.py           # Logger único (master_logger + handler/formato)
-├── entrypoint.py           # Migra y hace exec de gunicorn o de un comando (APP_PROCESS)
 ├── commands/               # Scripts CLI, se lanzan con APP_PROCESS=<nombre>
 ├── migrations/             # Migraciones SQL de yoyo (no modificar las ya aplicadas)
 ├── libs/
@@ -68,7 +70,7 @@ docker compose up -d --build
 docker compose run --rm -e APP_PROCESS=<comando> app [args]   # scripts de commands/
 ```
 
-El contenedor arranca con `app/entrypoint.py`, que:
+El contenedor arranca con `entrypoint.py` (en la raíz del repo), que:
 
 1. Aplica las migraciones pendientes (con lock de yoyo: seguro con varias réplicas).
 2. Reemplaza su proceso con `os.execv` según `APP_PROCESS`:
@@ -130,6 +132,27 @@ docker compose run --rm -e APP_PROCESS=create_user app admin
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 set -a; . ./.env; set +a
-python app/entrypoint.py                              # migra y levanta gunicorn
-APP_PROCESS=<comando> python app/entrypoint.py [args]  # migra y corre commands/<comando>.py
+python entrypoint.py                              # migra y levanta gunicorn
+APP_PROCESS=<comando> python entrypoint.py [args]  # migra y corre app/commands/<comando>.py
 ```
+
+## Tests
+
+Requieren Docker: `tests/conftest.py` levanta un PostgreSQL real (`postgres:17-alpine`,
+la misma imagen que `docker-compose.yml`) con [testcontainers](https://testcontainers.com/)
+una vez por sesión y lo borra al terminar.
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest
+```
+
+Fixtures disponibles:
+
+- `postgres_container`: el contenedor de PostgreSQL.
+- `postgres_env`: define `POSTGRES_HOST/PORT/USER/PASSWORD/DB` apuntando al contenedor.
+- `db`: `services.get("storage.postgresql")`, resuelto por el `ServiceProvider` como en la app.
+
+`pytest.ini` añade `app/` al `sys.path`, así los tests importan igual que el código
+(`from services... import ...`, `from app_services import services`).
