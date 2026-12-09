@@ -7,50 +7,65 @@ migraciones con yoyo y despliegue con gunicorn + Docker.
 ## Estructura
 
 ```
-entrypoint.py               # Migra y hace exec de gunicorn o de un comando (APP_PROCESS)
-gunicorn.conf.py            # Configuración de gunicorn
-tests/                      # pytest; conftest.py levanta PostgreSQL con testcontainers
-app/
-├── app_flask.py            # Fábrica Flask, blueprints, CSRF, manejo de errores
-├── app_services.py         # ServiceProvider (inyección de dependencias por YAML)
-├── app_logger.py           # Logger único (master_logger + handler/formato)
-├── commands/               # Scripts CLI, se lanzan con APP_PROCESS=<nombre>
-├── migrations/             # Migraciones SQL de yoyo (no modificar las ya aplicadas)
-├── libs/
-│   ├── master_logger.py
-│   ├── service_provider.py
-│   └── auth.py             # bcrypt, sesión, CSRF, @login_required
-├── routes/                 # HTTP: validación de entrada y delegación a casos de uso
-│   └── api_models/         # Parseo/validación de peticiones
-└── services/
-    ├── definitions/        # storage.yaml, integrations.yaml, use_cases.yaml
-    ├── integrations/       # Clientes de servicios externos (APIs de terceros)
-    ├── repositories/       # Acceso a la base de datos (solo SQL)
-    ├── storage/            # db_postgresql.py, redis.py
-    └── use_cases/          # Lógica de negocio
+entrypoint.py           # Migra y hace exec de gunicorn o de un job (APP_PROCESS)
+gunicorn.conf.py        # Configuración de gunicorn
+migrations/
+├── runner.py           # Aplica las migraciones con lock (python -m migrations.runner)
+└── sql/                # Migraciones de yoyo: AAAA_MM_DD_nombre.sql (no modificar las ya aplicadas)
+core/                   # Lógica de negocio: no sabe que existe Flask
+├── container.py        # from core.container import services  (ServiceProvider)
+├── logger.py           # from core.logger import logger
+├── definitions/        # storage.yaml, integrations.yaml, use_cases.yaml
+├── libs/               # master_logger, service_provider
+├── integrations/       # Clientes de servicios externos
+├── repositories/       # Acceso a la base de datos (solo SQL)
+├── storage/            # db_postgresql.py, redis.py
+└── use_cases/          # Reglas de negocio y errors.py
+web/                    # Todo lo HTTP
+├── server.py           # Fábrica Flask (web.server:flask_app), request id, manejo de errores
+└── routes/             # Blueprints: validación de entrada y delegación a casos de uso
+    └── api_models/     # Parseo/validación de peticiones
+jobs/                   # Procesos del cluster (CronJobs): APP_PROCESS=jobs.<nombre>
+commands/               # Scripts manuales: python -m commands.<nombre>
+tests/                  # pytest + testcontainers
 ```
 
-Flujo de una petición: `route` → `api_models` (forma/tipos) → `services.get("use_cases.x")`
+### Imports y regla de dependencias
+
+La raíz del repo es la raíz de los imports: todo se importa como `core.…`, `web.…`, y se
+ejecuta desde la raíz con `python -m` (o gunicorn). Python agrega el directorio actual al
+`sys.path`, así que no hay ningún `sys.path.insert` en el código.
+
+`web`, `jobs` y `commands` importan de `core`; `core` nunca importa de ellos (ni de Flask).
+`tests/test_entrypoint.py` lo verifica.
+
+| Proceso | Cómo se lanza | ¿Migra? |
+|---|---|---|
+| Web | `APP_PROCESS=web` (por defecto) → `gunicorn web.server:flask_app` | Sí |
+| Job / CronJob | `APP_PROCESS=jobs.<nombre>` → `python -m jobs.<nombre>` | Sí |
+| Command | `python -m commands.<nombre>` (sin entrypoint) | No |
+
+Flujo de una petición: `web/routes` → `api_models` (forma/tipos) → `services.get("use_cases.x")`
 (reglas de negocio) → `repositories` / `integrations` → `storage`.
 
-Los errores de `services/use_cases/errors.py` se traducen a HTTP en `app_flask.py`
+Los errores de `core/use_cases/errors.py` se traducen a HTTP en `web/server.py`
 (400, 401, 403, 404, 409, 429).
 
 ## Inyección de dependencias
 
-Los servicios se declaran en `services/definitions/*.yaml` (este es el del ejemplo de auth):
+Los servicios se declaran en `core/definitions/*.yaml`. Por ejemplo:
 
 ```yaml
-use_cases.auth:
-  class: services.use_cases.auth_use_case.AuthUseCase
+use_cases.items:
+  class: core.use_cases.items_use_case.ItemsUseCase
   named_arguments:
-    users_repository: "@repositories.users"   # otro servicio
+    items_repository: "@repositories.items"   # otro servicio
     cache: "@storage.redis"
-    max_login_attempts: 5                     # literal
+    page_size: 50                             # literal
   is_singleton: true
 ```
 
-Para loguear, importá siempre `from app_logger import logger` (no se inyecta).
+Para loguear, importá siempre `from core.logger import logger` (no se inyecta).
 
 Usá siempre `named_arguments` (nunca `arguments` posicionales): no dependen del orden
 de los parámetros del `__init__`.
@@ -60,29 +75,32 @@ importado; cualquier otro valor es literal. Los servicios se crean de forma pere
 así que cada worker de gunicorn abre sus propias conexiones después del fork.
 
 Para añadir una entidad: migración → repositorio → caso de uso → `api_models` →
-blueprint (registrado en `app_flask.py`) → definiciones en los YAML.
+blueprint (registrado en `web/server.py`) → definiciones en los YAML.
 
 ## Levantar con Docker
 
 ```bash
-cp .env.example .env    # completar SECRET_KEY, POSTGRES_PASSWORD y REDIS_PASSWORD
+cp .env.example .env    # completar POSTGRES_PASSWORD y REDIS_PASSWORD
 docker compose up -d --build
-docker compose run --rm -e APP_PROCESS=<comando> app [args]   # scripts de commands/
+docker compose run --rm -e APP_PROCESS=jobs.<nombre> app [args]            # un job (migra)
+docker compose run --rm --entrypoint python app -m commands.<nombre> [args]  # un command (no migra)
 ```
 
 El contenedor arranca con `entrypoint.py` (en la raíz del repo), que:
 
-1. Aplica las migraciones pendientes (ver «Migraciones y lock» más abajo).
+1. Aplica las migraciones pendientes con `migrations/runner.py` (ver «Migraciones y lock» más abajo).
 2. Reemplaza su proceso con `os.execv` según `APP_PROCESS`:
    - `web` (por defecto): gunicorn con la app Flask.
-   - `<nombre>`: `python commands/<nombre>.py`, con los argumentos que reciba el contenedor.
+   - `jobs.<nombre>`: `python -m jobs.<nombre>`, con los argumentos que reciba el contenedor.
+     Un CronJob de Kubernetes usa la misma imagen con `APP_PROCESS=jobs.<nombre>`; el lock de
+     migraciones cubre el caso de que coincida con un deploy.
 
-Gracias al exec, gunicorn (o el comando) queda como PID 1 y recibe `SIGTERM` directamente.
+Gracias al exec, gunicorn (o el job) queda como PID 1 y recibe `SIGTERM` directamente.
 
 ### Migraciones y lock
 
 Las migraciones corren en cada arranque, así código y esquema se despliegan juntos.
-Para que varios pods arrancando a la vez no migren en paralelo, `entrypoint.py` toma un
+Para que varios pods arrancando a la vez no migren en paralelo, `migrations/runner.py` toma un
 **advisory lock de PostgreSQL** antes de llamar a yoyo:
 
 - El lock pertenece a la conexión: si el pod muere (SIGKILL, OOM, nodo caído), PostgreSQL
@@ -93,9 +111,15 @@ Para que varios pods arrancando a la vez no migren en paralelo, `entrypoint.py` 
   del lado del servidor: si el pod muere a mitad de una sentencia larga, PostgreSQL la aborta
   en segundos en vez de retener los locks de la tabla hasta que termine.
 
-La explicación completa está en los comentarios de `entrypoint.py`. A tener en cuenta:
+La explicación completa está en los comentarios de `migrations/runner.py`. A tener en cuenta:
 
-- **Migrá solo a través de `entrypoint.py`.** Un `yoyo apply` manual saltea el advisory lock.
+- **Migrá solo a través del runner** (`entrypoint.py` o `python -m migrations.runner`).
+  Un `yoyo apply` manual saltea el advisory lock.
+- **Nombre: `migrations/sql/AAAA_MM_DD_nombre_de_migracion.sql`**, p.ej.
+  `2026_12_15_create_items.sql` (rollback opcional: `2026_12_15_create_items.rollback.sql`).
+  yoyo las aplica en orden alfabético, que con la fecha como prefijo es el orden cronológico.
+- **Las migraciones van en `migrations/sql/`**, no junto a `runner.py`: yoyo toma como
+  migración cualquier `.py` o `.sql` de la carpeta que lee, y ejecutaría el runner.
 - **Migraciones compatibles hacia atrás.** Durante un rolling update los pods viejos siguen
   sirviendo con el esquema nuevo: primero agregar, migrar código, y recién después borrar.
 - **`MIGRATIONS_LOCK_TIMEOUT_SECONDS`** (120 s) es lo que un pod espera a que otro termine.
@@ -106,17 +130,17 @@ nunca con el servidor de desarrollo de Flask.
 
 ### Redis: autenticación y prefijo
 
-`services/storage/redis.py` (`storage.redis`) acepta, además de `REDIS_URL`:
+`core/storage/db_redis.py` (`storage.redis`) acepta, además de `REDIS_URL`:
 
 - `REDIS_PASSWORD`: contraseña (`requirepass`). En `docker-compose.yml` es obligatoria.
 - `REDIS_USERNAME`: usuario ACL (Redis 6+), habitual en servicios gestionados. Vacío = `default`.
-- `REDIS_KEY_PREFIX`: prefijo para las claves en `get`, `set`, `delete` e `increment` (p.ej. `app:`).
+- `REDIS_KEY_PREFIX`: prefijo para las claves en `get`, `set`, `delete` e `increment`, separado
+  por `:` (p.ej. `app` → `app:foo`). Vacío = las claves quedan tal cual.
   Útil para compartir un Redis o limitar un usuario ACL a `~app:*`. `client` (cliente crudo) no lo aplica.
 
 Usuario y contraseña van separados de la URL para no tener que escapar caracteres especiales.
 
-Para probar en local por HTTP pon `SESSION_COOKIE_SECURE=0`; en producción déjalo en
-`1` detrás de un proxy con TLS y ajusta `TRUSTED_PROXY_COUNT` / `FORWARDED_ALLOW_IPS`.
+Detrás de un reverse proxy o load balancer, ajustá `TRUSTED_PROXY_COUNT` / `FORWARDED_ALLOW_IPS`.
 
 ## Endpoints
 
@@ -124,50 +148,43 @@ Para probar en local por HTTP pon `SESSION_COOKIE_SECURE=0`; en producción déj
 |---|---|---|
 | GET | `/health` | Liveness (no toca dependencias) |
 | GET | `/ping` | Responde `{"message": "pong"}` |
-| GET | `/api/csrf-token` | Token CSRF de la sesión |
 
-Toda petición `POST/PUT/PATCH/DELETE` a `/api/` necesita el header `X-CSRF-Token`
-con el token de `GET /api/csrf-token` (y la cookie de sesión).
+## Qué no trae (a propósito)
 
-## Ejemplo incluido: autenticación (desactivado)
+El template no tiene lógica de dominio: ni tablas, ni migraciones, ni casos de uso, ni
+autenticación. Arranca con PostgreSQL, Redis, migraciones, logging y DI listos para usar.
 
-El template arranca limpio, sin tablas ni rutas de negocio. Como referencia trae un
-ejemplo completo de autenticación **desactivado**: cada pieza está comentada (o, las
-migraciones, renombradas a `.sql.example`) con un encabezado `EJEMPLO (desactivado)`.
-
-| Pieza | Archivo |
-|---|---|
-| Migración (tabla `users`) | `migrations/0001_example_users.sql.example` (+ `.rollback.sql.example`) |
-| Repositorio | `services/repositories/users_repository.py` |
-| Caso de uso (login con bloqueo en Redis, alta) | `services/use_cases/auth_use_case.py` |
-| Definiciones | `repositories.users` en `storage.yaml`, `use_cases.auth` en `use_cases.yaml` |
-| Modelo de petición | `routes/api_models/auth.py` |
-| Rutas `/api/auth/login`, `/logout`, `/me` | `routes/auth.py` + import y `register_blueprint` en `app_flask.py` |
-| Comando para crear usuarios | `commands/create_user.py` |
-
-Las migraciones no están comentadas sino renombradas: un `.sql` con todo comentado
-se aplicaría vacío y yoyo lo daría por aplicado para siempre.
-
-**Para activarlo:** quitá la extensión `.example` a las dos migraciones y descomentá
-el resto de piezas de la tabla. Después:
-
-```bash
-docker compose up -d --build
-docker compose run --rm -e APP_PROCESS=create_user app admin
-```
-
-**Si no lo necesitás:** borrá esos archivos y los bloques comentados de los YAML y de
-`app_flask.py`.
+- **Auth:** depende del servicio (JWT/JWKS, `X-API-Key`, sesión con cookies para un
+  frontend...). Va en `web/` como un `before_request` o un decorador; si necesita estado
+  (claves, usuarios), su lógica va en `core/`.
+- **Sesión y CSRF:** la app no usa cookies ni `SECRET_KEY`. Si agregás sesión de Flask,
+  definí `SECRET_KEY` en `web/server.py` y protegé las rutas con CSRF.
 
 ## Desarrollo sin Docker
 
+Todo se corre desde la raíz del repo:
+
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 set -a; . ./.env; set +a
-python entrypoint.py                              # migra y levanta gunicorn
-APP_PROCESS=<comando> python entrypoint.py [args]  # migra y corre app/commands/<comando>.py
+python entrypoint.py                                    # migra y levanta gunicorn
+APP_PROCESS=jobs.<nombre> python entrypoint.py [args]   # migra y corre un job
+python -m migrations.runner                             # solo migra
+python -m commands.<nombre> [args]                      # corre un command (no migra)
 ```
+
+### Commands contra otro entorno
+
+`requirements-dev.txt` trae el CLI de python-dotenv para cargar un `.env` de forma
+explícita, sin que el código lo cargue solo:
+
+```bash
+dotenv -f .env.prod run -- python -m commands.<nombre>
+```
+
+Los commands no migran: usan el esquema que tenga esa base. Corrélos desde el mismo
+commit/tag que está desplegado, o una migración pendiente de tu rama puede hacerlos fallar.
 
 ## Tests
 
@@ -183,7 +200,7 @@ pytest
 
 Qué cubren:
 
-- `test_migrations.py`: aplica todas las migraciones de `app/migrations` (y las de ejemplo)
+- `test_migrations.py`: aplica todas las migraciones de `migrations/sql/` (y unas de muestra)
   sobre una base vacía. Si una migración tiene un error, falla en CI y no al arrancar
   los pods en producción (`entrypoint.py` migra al arrancar). También prueba el lock:
   espera y timeout, fila huérfana de `yoyo_lock`, y un proceso matado con SIGKILL a mitad
@@ -192,6 +209,8 @@ Qué cubren:
   con mocks para lo que conecta en `__init__`. Atrapa errores de tipeo en `class:` o
   argumentos que no coinciden, que el `ServiceProvider` solo detecta en el primer `get()`.
   Si agregás un servicio que conecta al construirse, sumá su patch en `NETWORK_PATCHES`.
+- `test_entrypoint.py`: qué lanza cada `APP_PROCESS` (y que rechace cualquier otro) y la
+  regla de dependencias (`core` no importa de `web`, `jobs`, `commands` ni Flask).
 - `test_postgresql.py`, `test_redis.py`: los clientes de storage contra contenedores reales.
 
 Fixtures disponibles:
@@ -203,5 +222,5 @@ Fixtures disponibles:
 - `redis_container`, `redis_env` (`REDIS_URL`, `REDIS_PASSWORD`), `redis_admin` (cliente crudo).
 - `cache`: `services.get("storage.redis")`, con la base de Redis vaciada antes y después de cada test.
 
-`pytest.ini` añade la raíz y `app/` al `sys.path`, así los tests importan igual que el código
-(`from services... import ...`, `from app_services import services`).
+`pytest.ini` añade la raíz al `sys.path`, así los tests importan igual que el código
+(`from core.container import services`).

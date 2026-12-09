@@ -40,7 +40,7 @@ services:
       REDIS_URL: redis://redis:6379/0
     ports:
       - "${APP_PORT:-8000}:8000"
-    # Solo para el modo web (gunicorn). Un servicio que corra un comando no lo necesita.
+    # Solo para el modo web (gunicorn). Un servicio que corra un job no lo necesita.
     healthcheck:
       test:
         - CMD

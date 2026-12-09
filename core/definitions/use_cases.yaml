@@ -1,0 +1,9 @@
+# Casos de uso (lógica de negocio, clases en core/use_cases/). Reciben repositorios,
+# storage e integraciones por inyección. Por ejemplo:
+#
+# use_cases.items:
+#   class: core.use_cases.items_use_case.ItemsUseCase
+#   named_arguments:
+#     items_repository: "@repositories.items"
+#     cache: "@storage.redis"
+#   is_singleton: true

@@ -1,4 +1,4 @@
-"""Errores de negocio. app_flask.py los traduce a códigos HTTP.
+"""Errores de negocio. web/server.py los traduce a códigos HTTP.
 
 El mensaje se muestra al usuario final.
 """

@@ -11,16 +11,16 @@ from unittest import mock
 
 import pytest
 
-from app_services import DEFINITION_FILES, services
-from libs.service_provider import ServiceProvider
+from core.container import DEFINITION_FILES, services
+from core.libs.service_provider import ServiceProvider
 
 # Lo que conecta (o podría conectar) al instanciarse. Si agregás un servicio
 # cuyo __init__ abre una conexión, agregá aquí su patch.
 NETWORK_PATCHES = (
     # Postgresql abre el pool en __init__ (open=True), que conecta en segundo plano.
-    "services.storage.db_postgresql.ConnectionPool",
+    "core.storage.db_postgresql.ConnectionPool",
     # redis-py no conecta hasta el primer comando; se mockea igual para no depender de eso.
-    "services.storage.redis.redis.Redis.from_url",
+    "core.storage.db_redis.redis.Redis.from_url",
 )
 
 # Valores falsos para las variables de entorno de los YAML. Las no listadas reciben "test".

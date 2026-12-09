@@ -1,6 +1,6 @@
 """Logger único de la aplicación. Importarlo en todos lados con:
 
-    from app_logger import logger
+    from core.logger import logger
 
 master_logger no configura handlers a propósito: el formato y la salida se
 definen aquí. Logger es un singleton, así que este es el mismo objeto en todo el proceso.
@@ -9,7 +9,7 @@ import logging
 import os
 import sys
 
-from libs.master_logger import Logger
+from core.libs.master_logger import Logger
 
 LOG_FORMAT = "[%(asctime)s][%(levelname)s]%(context_prefix)s %(message)s"
 

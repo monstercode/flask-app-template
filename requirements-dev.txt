@@ -1,3 +1,4 @@
 -r requirements.txt
 pytest==9.2.0
 testcontainers==4.15.0
+python-dotenv[cli]==1.2.4

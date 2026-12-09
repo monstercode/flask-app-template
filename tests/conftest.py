@@ -68,7 +68,7 @@ def empty_database(postgres_env, monkeypatch):
 @pytest.fixture(scope="session")
 def db(postgres_env):
     """storage.postgresql resuelto por el ServiceProvider, como en la app."""
-    from app_services import services
+    from core.container import services
 
     database = services.get("storage.postgresql")
     yield database
@@ -109,7 +109,7 @@ def redis_admin(redis_container):
 @pytest.fixture(scope="session")
 def cache_service(redis_env):
     """storage.redis resuelto por el ServiceProvider, como en la app."""
-    from app_services import services
+    from core.container import services
 
     cache = services.get("storage.redis")
     yield cache

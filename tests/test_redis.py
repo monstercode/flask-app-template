@@ -3,14 +3,14 @@ import time
 import pytest
 import redis
 
-from services.storage.redis import RedisClient
+from core.storage.db_redis import RedisClient
 
 
 # ------------------------------------------------------------------ conexión
 
 
 def test_service_provider_builds_redis_singleton(cache):
-    from app_services import services
+    from core.container import services
 
     assert isinstance(cache, RedisClient)
     assert services.get("storage.redis") is cache
@@ -85,9 +85,14 @@ def test_increment_sets_ttl_only_on_creation(cache, redis_admin):
 
 @pytest.fixture
 def prefixed(redis_env, cache):
-    client = RedisClient(redis_env["REDIS_URL"], password=redis_env["REDIS_PASSWORD"], key_prefix="app:")
+    client = RedisClient(redis_env["REDIS_URL"], password=redis_env["REDIS_PASSWORD"], key_prefix="app")
     yield client
     client.close()
+
+
+@pytest.mark.parametrize("key_prefix, expected", [("app", "app:user:1"), ("", "user:1"), (None, "user:1")])
+def test_key_separates_prefix_with_colon_only_when_there_is_a_prefix(key_prefix, expected):
+    assert RedisClient("redis://localhost:6379/0", key_prefix=key_prefix).key("user:1") == expected
 
 
 def test_key_prefix_is_applied_to_set_and_get(prefixed, redis_admin):
@@ -137,7 +142,7 @@ def acl_user(redis_admin, cache):
 
 def test_acl_user_with_matching_key_prefix_can_operate(redis_env, acl_user, redis_admin):
     username, password = acl_user
-    client = RedisClient(redis_env["REDIS_URL"], username=username, password=password, key_prefix="app:")
+    client = RedisClient(redis_env["REDIS_URL"], username=username, password=password, key_prefix="app")
     try:
         client.set("session", "ok")
         assert client.get("session") == "ok"

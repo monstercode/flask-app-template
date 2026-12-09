@@ -1,10 +1,10 @@
 # Integraciones con servicios externos (APIs de terceros, colas, emails...).
-# Las clases van en services/integrations/.
+# Las clases van en core/integrations/.
 #
 # EJEMPLO (ilustrativo, la clase no existe):
 #
 # integrations.payments_api:
-#   class: services.integrations.payments_api.PaymentsApiClient
+#   class: core.integrations.payments_api.PaymentsApiClient
 #   named_arguments:
 #     base_url: $PAYMENTS_API_BASE_URL
 #     api_key: $PAYMENTS_API_KEY

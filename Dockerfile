@@ -27,16 +27,21 @@ COPY --from=builder /opt/venv /opt/venv
 
 WORKDIR /srv
 # El código queda propiedad de root: el usuario de la app no puede modificarlo.
+# /srv es la raíz de los imports: core, web, jobs y commands se importan desde aquí.
 COPY gunicorn.conf.py entrypoint.py ./
-COPY app/ ./app/
+COPY core/ ./core/
+COPY web/ ./web/
+COPY jobs/ ./jobs/
+COPY commands/ ./commands/
+COPY migrations/ ./migrations/
 
 USER app
-WORKDIR /srv/app
 EXPOSE 8000
 
-# Sin HEALTHCHECK aquí: la imagen también corre comandos (APP_PROCESS) que no
-# levantan HTTP. El healthcheck del modo web está en docker-compose.yml.
+# Sin HEALTHCHECK aquí: la imagen también corre jobs (APP_PROCESS=jobs.<nombre>)
+# que no levantan HTTP. El healthcheck del modo web está en docker-compose.yml.
 
-# Aplica las migraciones y reemplaza el proceso por gunicorn (o por APP_PROCESS).
+# Aplica las migraciones y reemplaza el proceso por gunicorn (o por el job de APP_PROCESS).
+# Los commands se corren sin migrar: docker compose run --rm --entrypoint python app -m commands.<nombre>
 # Los argumentos de `docker run ... <args>` se pasan al proceso final.
 ENTRYPOINT ["python", "/srv/entrypoint.py"]

@@ -1,10 +1,10 @@
 import pytest
 
-from services.storage.db_postgresql import Postgresql, TransactionError
+from core.storage.db_postgresql import Postgresql, TransactionError
 
 
 def test_service_provider_builds_postgresql_singleton(db):
-    from app_services import services
+    from core.container import services
 
     assert isinstance(db, Postgresql)
     assert services.get("storage.postgresql") is db

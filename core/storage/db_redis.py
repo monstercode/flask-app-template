@@ -11,7 +11,8 @@ Autenticación (opcional):
   Si se pasan, tienen prioridad sobre los que traiga la URL.
 
 Prefijo (opcional): `key_prefix` se antepone a las claves en get, set, delete e
-increment, p.ej. key_prefix="app:" -> la clave "foo" se guarda como "app:foo".
+increment, separado por ":", p.ej. key_prefix="app" -> la clave "foo" se guarda
+como "app:foo". Sin prefijo, la clave queda tal cual.
 Sirve para compartir un Redis entre apps o para limitar un usuario ACL a ~app:*.
 El cliente crudo (`client`) NO aplica el prefijo.
 """
@@ -54,8 +55,8 @@ class RedisClient:
         return self._client
 
     def key(self, key: str) -> str:
-        """Clave real en Redis (con el prefijo aplicado)."""
-        return f"{self.key_prefix}{key}"
+        """Clave real en Redis: "<prefijo>:<clave>", o la clave tal cual si no hay prefijo."""
+        return f"{self.key_prefix}:{key}" if self.key_prefix else key
 
     def get(self, key: str) -> str | None:
         return self._client.get(self.key(key))

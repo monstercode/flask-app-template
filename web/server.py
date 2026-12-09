@@ -1,27 +1,21 @@
 """Fábrica de la aplicación Flask.
 
-En producción se sirve con gunicorn (ver gunicorn.conf.py en la raíz):
-    gunicorn --config ../gunicorn.conf.py app_flask:flask_app
+En producción se sirve con gunicorn desde la raíz del repo (lo lanza entrypoint.py):
+    gunicorn --config gunicorn.conf.py web.server:flask_app
 """
 import os
 import re
 import time
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from flask import Flask, g, jsonify, request
 from flask.json.provider import DefaultJSONProvider
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from app_logger import logger
-from libs.auth import check_csrf
-from routes.api_models.requests import RequestValidationError
-# EJEMPLO (desactivado): rutas de autenticación. Descomentar junto con el registro del blueprint.
-# from routes.auth import auth_bp
-from routes.csrf import csrf_bp
-from routes.health import health_bp
-from services.use_cases.errors import (
+from core.logger import logger
+from core.use_cases.errors import (
     AuthenticationError,
     ConflictError,
     ForbiddenError,
@@ -30,6 +24,8 @@ from services.use_cases.errors import (
     UseCaseError,
     ValidationError,
 )
+from web.routes.api_models.requests import RequestValidationError
+from web.routes.health import health_bp
 
 USE_CASE_ERROR_STATUS = {
     ValidationError: 400,
@@ -41,7 +37,6 @@ USE_CASE_ERROR_STATUS = {
 }
 
 REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
-MIN_SECRET_KEY_LENGTH = 32
 
 
 class JSONProvider(DefaultJSONProvider):
@@ -56,20 +51,6 @@ class JSONProvider(DefaultJSONProvider):
         return DefaultJSONProvider.default(o)
 
 
-def _env_flag(name, default="0"):
-    return os.getenv(name, default).strip().lower() in ("1", "true", "yes")
-
-
-def _load_secret_key():
-    secret_key = os.getenv("SECRET_KEY", "")
-    if len(secret_key) < MIN_SECRET_KEY_LENGTH:
-        raise RuntimeError(
-            f"SECRET_KEY debe estar definida y tener al menos {MIN_SECRET_KEY_LENGTH} caracteres. "
-            "Genera una con: python -c 'import secrets; print(secrets.token_urlsafe(48))'"
-        )
-    return secret_key
-
-
 def create_app():
     flask_app = Flask(__name__, static_folder=None)
     flask_app.json = JSONProvider(flask_app)
@@ -77,15 +58,10 @@ def create_app():
     # -----------------------------------------------------
     # Configuración
     # -----------------------------------------------------
+    # Sin SECRET_KEY ni sesión: la app no usa cookies. Si agregás un auth que las
+    # necesite (sesión de Flask para un frontend), definí SECRET_KEY aquí.
     flask_app.config.update(
-        SECRET_KEY=_load_secret_key(),
         MAX_CONTENT_LENGTH=int(os.getenv("MAX_CONTENT_LENGTH", 1 * 1024 * 1024)),
-        SESSION_COOKIE_NAME=os.getenv("SESSION_COOKIE_NAME", "app_session"),
-        SESSION_COOKIE_HTTPONLY=True,
-        SESSION_COOKIE_SAMESITE="Lax",
-        # Activar (1) cuando se sirve por HTTPS.
-        SESSION_COOKIE_SECURE=_env_flag("SESSION_COOKIE_SECURE", "1"),
-        PERMANENT_SESSION_LIFETIME=timedelta(days=int(os.getenv("SESSION_LIFETIME_DAYS", "14"))),
     )
 
     # Detrás de un reverse proxy (nginx, traefik, LB): confiar en N saltos de X-Forwarded-*.
@@ -110,8 +86,6 @@ def create_app():
         logger.set_process_context(f"req:{request_id}")
         logger.set_context_key("")
 
-        return check_csrf()
-
     @flask_app.after_request
     def after_request(response):
         response.headers["X-Request-ID"] = g.get("request_id", "")
@@ -131,9 +105,6 @@ def create_app():
     # Blueprints
     # -----------------------------------------------------
     flask_app.register_blueprint(health_bp)
-    flask_app.register_blueprint(csrf_bp, url_prefix="/api")
-    # EJEMPLO (desactivado): ver la sección «Ejemplo incluido» del README.
-    # flask_app.register_blueprint(auth_bp, url_prefix="/api/auth")
 
     # -----------------------------------------------------
     # Manejo de errores (todas las respuestas de error en JSON)

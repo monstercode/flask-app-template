@@ -7,7 +7,7 @@
 #   sin prefijo -> valor literal (los ints/bools de YAML se pasan tal cual)
 
 storage.postgresql:
-  class: services.storage.db_postgresql.Postgresql
+  class: core.storage.db_postgresql.Postgresql
   named_arguments:
     user: $POSTGRES_USER
     password: $POSTGRES_PASSWORD
@@ -20,7 +20,7 @@ storage.postgresql:
   is_singleton: true
 
 storage.redis:
-  class: services.storage.redis.RedisClient
+  class: core.storage.db_redis.RedisClient
   named_arguments:
     url: $REDIS_URL
     # Opcionales: si la variable no está definida se ignoran.
@@ -29,11 +29,11 @@ storage.redis:
     key_prefix: $REDIS_KEY_PREFIX
   is_singleton: true
 
-# Repositorios: uno por entidad, reciben el storage por inyección.
-
-# EJEMPLO (desactivado): repositorio de usuarios. Ver la sección «Ejemplo incluido» del README para activarlo.
-# repositories.users:
-#   class: services.repositories.users_repository.UsersRepository
+# Repositorios: uno por entidad (clases en core/repositories/), reciben el storage
+# por inyección. Por ejemplo:
+#
+# repositories.items:
+#   class: core.repositories.items_repository.ItemsRepository
 #   named_arguments:
 #     db: "@storage.postgresql"
 #   is_singleton: true
