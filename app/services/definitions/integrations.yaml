@@ -1,0 +1,10 @@
+# Integraciones con servicios externos (APIs de terceros, colas, emails...).
+# Las clases van en services/integrations/. Ejemplo:
+#
+# integrations.payments_api:
+#   class: services.integrations.payments_api.PaymentsApiClient
+#   named_arguments:
+#     base_url: $PAYMENTS_API_BASE_URL
+#     api_key: $PAYMENTS_API_KEY
+#     timeout: 10
+#   is_singleton: true

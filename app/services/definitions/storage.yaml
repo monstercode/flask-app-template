@@ -1,0 +1,33 @@
+# Storage (conexiones) y repositorios.
+#
+# Referencias:
+#   $VAR      -> variable de entorno
+#   @servicio -> otro servicio definido en cualquier YAML
+#   ^mod.obj  -> objeto importado de un módulo
+#   sin prefijo -> valor literal (los ints/bools de YAML se pasan tal cual)
+
+storage.postgresql:
+  class: services.storage.db_postgresql.Postgresql
+  named_arguments:
+    user: $POSTGRES_USER
+    password: $POSTGRES_PASSWORD
+    host: $POSTGRES_HOST
+    port: $POSTGRES_PORT
+    dbname: $POSTGRES_DB
+    # Por worker de gunicorn. Debe ser >= threads del worker.
+    min_size: 1
+    max_size: 10
+  is_singleton: true
+
+storage.redis:
+  class: services.storage.redis.RedisClient
+  named_arguments:
+    url: $REDIS_URL
+  is_singleton: true
+
+repositories.users:
+  class: services.repositories.users_repository.UsersRepository
+  named_arguments:
+    db: "@storage.postgresql"
+  is_singleton: true
+
