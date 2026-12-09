@@ -4,8 +4,12 @@ Los tests de integración levantan PostgreSQL y Redis reales en Docker con
 testcontainers (un contenedor de cada uno por sesión de pytest). Requiere Docker.
 """
 import secrets
+import uuid
 
+import psycopg
 import pytest
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
 
@@ -35,6 +39,30 @@ def postgres_env(postgres_container):
         monkeypatch.setenv(name, value)
     yield env
     monkeypatch.undo()
+
+
+def postgres_conninfo(env, dbname=None):
+    return make_conninfo(
+        host=env["POSTGRES_HOST"],
+        port=env["POSTGRES_PORT"],
+        user=env["POSTGRES_USER"],
+        password=env["POSTGRES_PASSWORD"],
+        dbname=dbname or env["POSTGRES_DB"],
+    )
+
+
+@pytest.fixture
+def empty_database(postgres_env, monkeypatch):
+    """Base de datos nueva y vacía en el contenedor; POSTGRES_DB apunta a ella durante el test."""
+    name = f"test_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(postgres_conninfo(postgres_env), autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    monkeypatch.setenv("POSTGRES_DB", name)
+
+    yield postgres_conninfo(postgres_env, dbname=name)
+
+    with psycopg.connect(postgres_conninfo(postgres_env), autocommit=True) as conn:
+        conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
 @pytest.fixture(scope="session")

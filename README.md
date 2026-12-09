@@ -159,13 +159,25 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
+Qué cubren:
+
+- `test_migrations.py`: aplica todas las migraciones de `app/migrations` (y las de ejemplo)
+  sobre una base vacía. Si una migración tiene un error, falla en CI y no al arrancar
+  los pods en producción (`entrypoint.py` migra al arrancar).
+- `test_services.py`: instancia cada servicio de los YAML (`get_all_services_names()`),
+  con mocks para lo que conecta en `__init__`. Atrapa errores de tipeo en `class:` o
+  argumentos que no coinciden, que el `ServiceProvider` solo detecta en el primer `get()`.
+  Si agregás un servicio que conecta al construirse, sumá su patch en `NETWORK_PATCHES`.
+- `test_postgresql.py`, `test_redis.py`: los clientes de storage contra contenedores reales.
+
 Fixtures disponibles:
 
 - `postgres_container`: el contenedor de PostgreSQL.
 - `postgres_env`: define `POSTGRES_HOST/PORT/USER/PASSWORD/DB` apuntando al contenedor.
 - `db`: `services.get("storage.postgresql")`, resuelto por el `ServiceProvider` como en la app.
+- `empty_database`: base nueva y vacía en el contenedor (`POSTGRES_DB` apunta a ella durante el test).
 - `redis_container`, `redis_env` (`REDIS_URL`, `REDIS_PASSWORD`), `redis_admin` (cliente crudo).
 - `cache`: `services.get("storage.redis")`, con la base de Redis vaciada antes y después de cada test.
 
-`pytest.ini` añade `app/` al `sys.path`, así los tests importan igual que el código
+`pytest.ini` añade la raíz y `app/` al `sys.path`, así los tests importan igual que el código
 (`from services... import ...`, `from app_services import services`).

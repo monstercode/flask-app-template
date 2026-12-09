@@ -12,9 +12,11 @@ from libs.service_provider import ServiceProvider
 BASE_DIR = Path(__file__).resolve().parent
 DEFINITIONS_DIR = BASE_DIR / "services" / "definitions"
 
-services = ServiceProvider(
+DEFINITION_FILES = (
     DEFINITIONS_DIR / "storage.yaml",
     DEFINITIONS_DIR / "integrations.yaml",
     DEFINITIONS_DIR / "use_cases.yaml",
 )
+
+services = ServiceProvider(*DEFINITION_FILES)
 

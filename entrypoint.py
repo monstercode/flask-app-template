@@ -52,10 +52,11 @@ def database_url():
     return f"postgresql+psycopg://{user}:{password}@{host}:{port}/{dbname}"
 
 
-def run_migrations():
+def run_migrations(migrations_dir=MIGRATIONS_DIR):
+    """Aplica las migraciones pendientes y devuelve sus ids (lista vacía si no había)."""
     backend = get_backend(database_url())
     try:
-        migrations = read_migrations(str(MIGRATIONS_DIR))
+        migrations = read_migrations(str(migrations_dir))
         with backend.lock(timeout=MIGRATIONS_LOCK_TIMEOUT_SECONDS):
             pending = backend.to_apply(migrations)
             if pending:
@@ -64,10 +65,12 @@ def run_migrations():
         # Que la conexión no quede abierta en el proceso que reemplaza a este.
         backend.connection.close()
 
-    if pending:
-        logger.info("Applied migrations: %s", ", ".join(m.id for m in pending))
+    applied = [migration.id for migration in pending]
+    if applied:
+        logger.info("Applied migrations: %s", ", ".join(applied))
     else:
         logger.info("Database is up to date")
+    return applied
 
 
 def available_commands():
