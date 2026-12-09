@@ -1,13 +1,17 @@
 """Fixtures compartidas.
 
-Los tests de integración levantan un PostgreSQL real en Docker con testcontainers
-(un contenedor por sesión de pytest). Requiere Docker corriendo.
+Los tests de integración levantan PostgreSQL y Redis reales en Docker con
+testcontainers (un contenedor de cada uno por sesión de pytest). Requiere Docker.
 """
+import secrets
+
 import pytest
 from testcontainers.community.postgres import PostgresContainer
+from testcontainers.community.redis import RedisContainer
 
-# Misma imagen que docker-compose.yml.
+# Mismas imágenes que docker-compose.yml.
 POSTGRES_IMAGE = "postgres:17-alpine"
+REDIS_IMAGE = "redis:7-alpine"
 
 
 @pytest.fixture(scope="session")
@@ -41,3 +45,52 @@ def db(postgres_env):
     database = services.get("storage.postgresql")
     yield database
     database.close()
+
+
+# ---------------------------------------------------------------------- Redis
+
+
+@pytest.fixture(scope="session")
+def redis_container():
+    # Con contraseña (requirepass), como en docker-compose.yml.
+    with RedisContainer(REDIS_IMAGE, password=secrets.token_urlsafe(24)) as container:
+        yield container
+
+
+@pytest.fixture(scope="session")
+def redis_env(redis_container):
+    """Expone el contenedor con las mismas variables REDIS_* que usa storage.yaml."""
+    host = redis_container.get_container_host_ip()
+    port = redis_container.get_exposed_port(redis_container.port)
+    env = {"REDIS_URL": f"redis://{host}:{port}/0", "REDIS_PASSWORD": redis_container.password}
+    monkeypatch = pytest.MonkeyPatch()
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    yield env
+    monkeypatch.undo()
+
+
+@pytest.fixture(scope="session")
+def redis_admin(redis_container):
+    """Cliente crudo de redis-py con la contraseña del contenedor, para preparar y verificar."""
+    client = redis_container.get_client(decode_responses=True)
+    yield client
+    client.close()
+
+
+@pytest.fixture(scope="session")
+def cache_service(redis_env):
+    """storage.redis resuelto por el ServiceProvider, como en la app."""
+    from app_services import services
+
+    cache = services.get("storage.redis")
+    yield cache
+    cache.close()
+
+
+@pytest.fixture
+def cache(cache_service, redis_admin):
+    """storage.redis con la base vacía en cada test."""
+    redis_admin.flushdb()
+    yield cache_service
+    redis_admin.flushdb()

@@ -65,7 +65,7 @@ blueprint (registrado en `app_flask.py`) → definiciones en los YAML.
 ## Levantar con Docker
 
 ```bash
-cp .env.example .env    # completar SECRET_KEY y POSTGRES_PASSWORD
+cp .env.example .env    # completar SECRET_KEY, POSTGRES_PASSWORD y REDIS_PASSWORD
 docker compose up -d --build
 docker compose run --rm -e APP_PROCESS=<comando> app [args]   # scripts de commands/
 ```
@@ -81,6 +81,17 @@ Gracias al exec, gunicorn (o el comando) queda como PID 1 y recibe `SIGTERM` dir
 
 La app se sirve con **gunicorn** (workers `gthread`, configurado en `gunicorn.conf.py`),
 nunca con el servidor de desarrollo de Flask.
+
+### Redis: autenticación y prefijo
+
+`services/storage/redis.py` (`storage.redis`) acepta, además de `REDIS_URL`:
+
+- `REDIS_PASSWORD`: contraseña (`requirepass`). En `docker-compose.yml` es obligatoria.
+- `REDIS_USERNAME`: usuario ACL (Redis 6+), habitual en servicios gestionados. Vacío = `default`.
+- `REDIS_KEY_PREFIX`: prefijo para las claves en `get`, `set`, `delete` e `increment` (p.ej. `app:`).
+  Útil para compartir un Redis o limitar un usuario ACL a `~app:*`. `client` (cliente crudo) no lo aplica.
+
+Usuario y contraseña van separados de la URL para no tener que escapar caracteres especiales.
 
 Para probar en local por HTTP pon `SESSION_COOKIE_SECURE=0`; en producción déjalo en
 `1` detrás de un proxy con TLS y ajusta `TRUSTED_PROXY_COUNT` / `FORWARDED_ALLOW_IPS`.
@@ -138,9 +149,9 @@ APP_PROCESS=<comando> python entrypoint.py [args]  # migra y corre app/commands/
 
 ## Tests
 
-Requieren Docker: `tests/conftest.py` levanta un PostgreSQL real (`postgres:17-alpine`,
-la misma imagen que `docker-compose.yml`) con [testcontainers](https://testcontainers.com/)
-una vez por sesión y lo borra al terminar.
+Requieren Docker: `tests/conftest.py` levanta PostgreSQL (`postgres:17-alpine`) y Redis
+con contraseña (`redis:7-alpine`), las mismas imágenes que `docker-compose.yml`, con
+[testcontainers](https://testcontainers.com/) una vez por sesión y los borra al terminar.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -153,6 +164,8 @@ Fixtures disponibles:
 - `postgres_container`: el contenedor de PostgreSQL.
 - `postgres_env`: define `POSTGRES_HOST/PORT/USER/PASSWORD/DB` apuntando al contenedor.
 - `db`: `services.get("storage.postgresql")`, resuelto por el `ServiceProvider` como en la app.
+- `redis_container`, `redis_env` (`REDIS_URL`, `REDIS_PASSWORD`), `redis_admin` (cliente crudo).
+- `cache`: `services.get("storage.redis")`, con la base de Redis vaciada antes y después de cada test.
 
 `pytest.ini` añade `app/` al `sys.path`, así los tests importan igual que el código
 (`from services... import ...`, `from app_services import services`).

@@ -23,6 +23,10 @@ storage.redis:
   class: services.storage.redis.RedisClient
   named_arguments:
     url: $REDIS_URL
+    # Opcionales: si la variable no está definida se ignoran.
+    username: $REDIS_USERNAME
+    password: $REDIS_PASSWORD
+    key_prefix: $REDIS_KEY_PREFIX
   is_singleton: true
 
 # Repositorios: uno por entidad, reciben el storage por inyección.
