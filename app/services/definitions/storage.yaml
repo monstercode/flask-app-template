@@ -25,9 +25,12 @@ storage.redis:
     url: $REDIS_URL
   is_singleton: true
 
-repositories.users:
-  class: services.repositories.users_repository.UsersRepository
-  named_arguments:
-    db: "@storage.postgresql"
-  is_singleton: true
+# Repositorios: uno por entidad, reciben el storage por inyección.
+
+# EJEMPLO (desactivado): repositorio de usuarios. Ver la sección «Ejemplo incluido» del README para activarlo.
+# repositories.users:
+#   class: services.repositories.users_repository.UsersRepository
+#   named_arguments:
+#     db: "@storage.postgresql"
+#   is_singleton: true
 

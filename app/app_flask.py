@@ -17,7 +17,9 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from app_logger import logger
 from libs.auth import check_csrf
 from routes.api_models.requests import RequestValidationError
-from routes.auth import auth_bp
+# EJEMPLO (desactivado): rutas de autenticación. Descomentar junto con el registro del blueprint.
+# from routes.auth import auth_bp
+from routes.csrf import csrf_bp
 from routes.health import health_bp
 from services.use_cases.errors import (
     AuthenticationError,
@@ -129,7 +131,9 @@ def create_app():
     # Blueprints
     # -----------------------------------------------------
     flask_app.register_blueprint(health_bp)
-    flask_app.register_blueprint(auth_bp, url_prefix="/api/auth")
+    flask_app.register_blueprint(csrf_bp, url_prefix="/api")
+    # EJEMPLO (desactivado): ver la sección «Ejemplo incluido» del README.
+    # flask_app.register_blueprint(auth_bp, url_prefix="/api/auth")
 
     # -----------------------------------------------------
     # Manejo de errores (todas las respuestas de error en JSON)

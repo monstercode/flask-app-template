@@ -1,0 +1,4 @@
+-- EJEMPLO (desactivado): tabla users del ejemplo de autenticación.
+-- No está comentada sino renombrada: yoyo solo lee .sql, así que se ignora.
+-- Para activarla, quitale la extensión .example. Ver la sección «Ejemplo incluido» del README.
+DROP TABLE IF EXISTS users;

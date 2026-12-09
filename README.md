@@ -12,7 +12,7 @@ app/
 ├── app_services.py         # ServiceProvider (inyección de dependencias por YAML)
 ├── app_logger.py           # Logger único (master_logger + handler/formato)
 ├── entrypoint.py           # Migra y hace exec de gunicorn o de un comando (APP_PROCESS)
-├── commands/               # Comandos CLI (crear usuario, ...)
+├── commands/               # Scripts CLI, se lanzan con APP_PROCESS=<nombre>
 ├── migrations/             # Migraciones SQL de yoyo (no modificar las ya aplicadas)
 ├── libs/
 │   ├── master_logger.py
@@ -36,7 +36,7 @@ Los errores de `services/use_cases/errors.py` se traducen a HTTP en `app_flask.p
 
 ## Inyección de dependencias
 
-Los servicios se declaran en `services/definitions/*.yaml`:
+Los servicios se declaran en `services/definitions/*.yaml` (este es el del ejemplo de auth):
 
 ```yaml
 use_cases.auth:
@@ -65,7 +65,7 @@ blueprint (registrado en `app_flask.py`) → definiciones en los YAML.
 ```bash
 cp .env.example .env    # completar SECRET_KEY y POSTGRES_PASSWORD
 docker compose up -d --build
-docker compose run --rm -e APP_PROCESS=create_user app admin
+docker compose run --rm -e APP_PROCESS=<comando> app [args]   # scripts de commands/
 ```
 
 El contenedor arranca con `app/entrypoint.py`, que:
@@ -83,18 +83,46 @@ nunca con el servidor de desarrollo de Flask.
 Para probar en local por HTTP pon `SESSION_COOKIE_SECURE=0`; en producción déjalo en
 `1` detrás de un proxy con TLS y ajusta `TRUSTED_PROXY_COUNT` / `FORWARDED_ALLOW_IPS`.
 
-## Endpoints de ejemplo
+## Endpoints
 
 | Método | Ruta | Descripción |
 |---|---|---|
 | GET | `/health` | Liveness (no toca dependencias) |
 | GET | `/ping` | Responde `{"message": "pong"}` |
-| GET | `/api/auth/me` | Usuario actual + token CSRF |
-| POST | `/api/auth/login` | Login (bloqueo tras 5 intentos fallidos / 15 min) |
-| POST | `/api/auth/logout` | Logout |
+| GET | `/api/csrf-token` | Token CSRF de la sesión |
 
 Toda petición `POST/PUT/PATCH/DELETE` a `/api/` necesita el header `X-CSRF-Token`
-(se obtiene en `GET /api/auth/me` y se renueva en login/logout).
+con el token de `GET /api/csrf-token` (y la cookie de sesión).
+
+## Ejemplo incluido: autenticación (desactivado)
+
+El template arranca limpio, sin tablas ni rutas de negocio. Como referencia trae un
+ejemplo completo de autenticación **desactivado**: cada pieza está comentada (o, las
+migraciones, renombradas a `.sql.example`) con un encabezado `EJEMPLO (desactivado)`.
+
+| Pieza | Archivo |
+|---|---|
+| Migración (tabla `users`) | `migrations/0001_example_users.sql.example` (+ `.rollback.sql.example`) |
+| Repositorio | `services/repositories/users_repository.py` |
+| Caso de uso (login con bloqueo en Redis, alta) | `services/use_cases/auth_use_case.py` |
+| Definiciones | `repositories.users` en `storage.yaml`, `use_cases.auth` en `use_cases.yaml` |
+| Modelo de petición | `routes/api_models/auth.py` |
+| Rutas `/api/auth/login`, `/logout`, `/me` | `routes/auth.py` + import y `register_blueprint` en `app_flask.py` |
+| Comando para crear usuarios | `commands/create_user.py` |
+
+Las migraciones no están comentadas sino renombradas: un `.sql` con todo comentado
+se aplicaría vacío y yoyo lo daría por aplicado para siempre.
+
+**Para activarlo:** quitá la extensión `.example` a las dos migraciones y descomentá
+el resto de piezas de la tabla. Después:
+
+```bash
+docker compose up -d --build
+docker compose run --rm -e APP_PROCESS=create_user app admin
+```
+
+**Si no lo necesitás:** borrá esos archivos y los bloques comentados de los YAML y de
+`app_flask.py`.
 
 ## Desarrollo sin Docker
 
@@ -102,6 +130,6 @@ Toda petición `POST/PUT/PATCH/DELETE` a `/api/` necesita el header `X-CSRF-Toke
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 set -a; . ./.env; set +a
-python app/entrypoint.py                                 # migra y levanta gunicorn
-APP_PROCESS=create_user python app/entrypoint.py admin   # migra y crea un usuario
+python app/entrypoint.py                              # migra y levanta gunicorn
+APP_PROCESS=<comando> python app/entrypoint.py [args]  # migra y corre commands/<comando>.py
 ```

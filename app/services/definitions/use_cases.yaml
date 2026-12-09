@@ -1,10 +1,11 @@
 # Casos de uso (lógica de negocio). Reciben repositorios/storage por inyección.
 
-use_cases.auth:
-  class: services.use_cases.auth_use_case.AuthUseCase
-  named_arguments:
-    users_repository: "@repositories.users"
-    cache: "@storage.redis"
-    max_login_attempts: 5
-    lockout_seconds: 900
-  is_singleton: true
+# EJEMPLO (desactivado): autenticación. Ver la sección «Ejemplo incluido» del README para activarlo.
+# use_cases.auth:
+#   class: services.use_cases.auth_use_case.AuthUseCase
+#   named_arguments:
+#     users_repository: "@repositories.users"
+#     cache: "@storage.redis"
+#     max_login_attempts: 5
+#     lockout_seconds: 900
+#   is_singleton: true

@@ -1,5 +1,7 @@
 # Integraciones con servicios externos (APIs de terceros, colas, emails...).
-# Las clases van en services/integrations/. Ejemplo:
+# Las clases van en services/integrations/.
+#
+# EJEMPLO (ilustrativo, la clase no existe):
 #
 # integrations.payments_api:
 #   class: services.integrations.payments_api.PaymentsApiClient

@@ -1,4 +1,6 @@
--- Esquema inicial.
+-- EJEMPLO (desactivado): tabla users del ejemplo de autenticación.
+-- No está comentada sino renombrada: yoyo solo lee .sql, así que se ignora.
+-- Para activarla, quitale la extensión .example. Ver la sección «Ejemplo incluido» del README.
 -- No modificar una migración ya aplicada: crear una nueva (0002_..., 0003_...).
 -- depends:
 
