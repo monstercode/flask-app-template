@@ -72,12 +72,34 @@ docker compose run --rm -e APP_PROCESS=<comando> app [args]   # scripts de comma
 
 El contenedor arranca con `entrypoint.py` (en la raíz del repo), que:
 
-1. Aplica las migraciones pendientes (con lock de yoyo: seguro con varias réplicas).
+1. Aplica las migraciones pendientes (ver «Migraciones y lock» más abajo).
 2. Reemplaza su proceso con `os.execv` según `APP_PROCESS`:
    - `web` (por defecto): gunicorn con la app Flask.
    - `<nombre>`: `python commands/<nombre>.py`, con los argumentos que reciba el contenedor.
 
 Gracias al exec, gunicorn (o el comando) queda como PID 1 y recibe `SIGTERM` directamente.
+
+### Migraciones y lock
+
+Las migraciones corren en cada arranque, así código y esquema se despliegan juntos.
+Para que varios pods arrancando a la vez no migren en paralelo, `entrypoint.py` toma un
+**advisory lock de PostgreSQL** antes de llamar a yoyo:
+
+- El lock pertenece a la conexión: si el pod muere (SIGKILL, OOM, nodo caído), PostgreSQL
+  lo libera solo. No hay TTL que adivinar.
+- Con ese lock tomado nadie más puede estar migrando, así que una fila huérfana en
+  `yoyo_lock` (de un pod muerto) se borra en vez de bloquear los arranques siguientes.
+- Las conexiones de migración activan keepalives TCP y `client_connection_check_interval`
+  del lado del servidor: si el pod muere a mitad de una sentencia larga, PostgreSQL la aborta
+  en segundos en vez de retener los locks de la tabla hasta que termine.
+
+La explicación completa está en los comentarios de `entrypoint.py`. A tener en cuenta:
+
+- **Migrá solo a través de `entrypoint.py`.** Un `yoyo apply` manual saltea el advisory lock.
+- **Migraciones compatibles hacia atrás.** Durante un rolling update los pods viejos siguen
+  sirviendo con el esquema nuevo: primero agregar, migrar código, y recién después borrar.
+- **`MIGRATIONS_LOCK_TIMEOUT_SECONDS`** (120 s) es lo que un pod espera a que otro termine.
+  Si una migración puede tardar más, subilo junto con el `startupProbe` de Kubernetes.
 
 La app se sirve con **gunicorn** (workers `gthread`, configurado en `gunicorn.conf.py`),
 nunca con el servidor de desarrollo de Flask.
@@ -163,7 +185,9 @@ Qué cubren:
 
 - `test_migrations.py`: aplica todas las migraciones de `app/migrations` (y las de ejemplo)
   sobre una base vacía. Si una migración tiene un error, falla en CI y no al arrancar
-  los pods en producción (`entrypoint.py` migra al arrancar).
+  los pods en producción (`entrypoint.py` migra al arrancar). También prueba el lock:
+  espera y timeout, fila huérfana de `yoyo_lock`, y un proceso matado con SIGKILL a mitad
+  de una migración (el siguiente arranque tiene que migrar en segundos).
 - `test_services.py`: instancia cada servicio de los YAML (`get_all_services_names()`),
   con mocks para lo que conecta en `__init__`. Atrapa errores de tipeo en `class:` o
   argumentos que no coinciden, que el `ServiceProvider` solo detecta en el primer `get()`.
